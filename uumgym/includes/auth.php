@@ -17,6 +17,9 @@ class Auth {
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
         
         if ($user && password_verify($password, $user['password'])) {
+            if (!session_regenerate_id(true)) {
+                return ['success' => false, 'message' => 'Unable to start a secure session'];
+            }
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['name'] = $user['name'];
             $_SESSION['email'] = $user['email'];
@@ -46,7 +49,7 @@ class Auth {
             $data['email'],
             $data['phone'],
             $hashed_password,
-            $data['role']
+            'student' // Public registration cannot assign privileged roles.
         ])) {
             return ['success' => true, 'message' => 'Registration successful'];
         }
