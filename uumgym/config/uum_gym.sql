@@ -1,5 +1,5 @@
-CREATE DATABASE IF NOT EXISTS uum_gym;
-USE uum_gym;
+CREATE DATABASE IF NOT EXISTS uum_gym_security_lab;
+USE uum_gym_security_lab;
 
 -- Users table
 CREATE TABLE users (
@@ -30,6 +30,7 @@ CREATE TABLE bookings (
     user_id INT NOT NULL,
     slot_id INT NOT NULL,
     booking_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    cancelled_at DATETIME NULL,
     status ENUM('confirmed', 'cancelled', 'completed') DEFAULT 'confirmed',
     qr_code VARCHAR(100),
     FOREIGN KEY (user_id) REFERENCES users(id),
