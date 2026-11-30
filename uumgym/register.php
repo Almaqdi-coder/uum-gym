@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'email' => $_POST['email'],
         'phone' => $_POST['phone'],
         'password' => $_POST['password'],
-        'role' => $_POST['role']
+        'role' => 'student'
     ];
     
     // Validate UUM email
@@ -58,8 +58,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>UUM Smart Gym - Register</title>
     <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/auth.css?v=1">
 </head>
-<body>
+<body class="auth-page"><nav class="auth-nav" aria-label="Account navigation"><a href="index.php">← UUM Smart Gym</a><a href="login.php">Sign in</a></nav>
     <div class="container">
         <div class="login-box">
             <h1>Create Account</h1>
@@ -101,14 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                value="<?php echo isset($_POST['phone']) ? htmlspecialchars($_POST['phone']) : ''; ?>">
     </div>
     
-    <div class="form-group">
-        <label>Register as</label>
-        <select name="role" required>
-            <option value="">Select Role</option>
-            <option value="student" <?php echo (isset($_POST['role']) && $_POST['role'] == 'student') ? 'selected' : ''; ?>>Student</option>
-            <option value="staff" <?php echo (isset($_POST['role']) && $_POST['role'] == 'staff') ? 'selected' : ''; ?>>Staff</option>
-        </select>
-    </div>
+    <p>Public registration creates a student account. Staff access is assigned by an administrator.</p>
     
     <div class="form-group <?php echo isset($error) && strpos($error, 'password') ? 'error-field' : ''; ?>">
         <label>Password</label>
@@ -124,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </form>
             
             <div class="links">
-                <a href="index.php">Already have an account? Login</a>
+                <a href="login.php">Already have an account? Login</a>
             </div>
         </div>
     </div>

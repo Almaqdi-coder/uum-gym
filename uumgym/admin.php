@@ -3,7 +3,7 @@ require_once 'includes/auth.php';
 
 // Check if admin
 if (!Auth::isLoggedIn() || !Auth::isAdmin()) {
-    header('Location: index.php');
+    header('Location: login.php');
     exit;
 }
 
@@ -570,12 +570,15 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
             }
         }
     </style>
+<link rel="stylesheet" href="assets/workspace.css?v=20261104-2">
 </head>
-<body>
+<body class="workspace admin-workspace">
+<a class="skip-link" href="#main-content">Skip to content</a>
     <nav class="navbar">
         <div class="container">
-            <h1>UUM Smart Gym - Admin Panel</h1>
+            <a class="brand" href="admin.php"><span class="brand-mark">U</span><span>UUM <strong>Smart Gym</strong><small>OPERATIONS</small></span></a>
             <div class="nav-links">
+                <a href="index.php">Home</a>
                 <a href="admin.php" class="active"><i class="fas fa-tachometer-alt"></i> Dashboard</a>
                 <a href="scan_qr.php"><i class="fas fa-qrcode"></i> QR Scanner</a>
                 <a href="dashboard.php"><i class="fas fa-user"></i> User View</a>
@@ -584,7 +587,8 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
         </div>
     </nav>
     
-    <div class="container">
+    <main class="container main-content" id="main-content">
+        <header class="page-heading"><div><p class="eyebrow">CAMPUS FITNESS / OPERATIONS</p><h1>A clear view of your gym.</h1><p>Manage sessions, members and daily check-ins from one workspace.</p></div><a class="btn btn-secondary" href="generate_report.php">View reports &rarr;</a></header>
         <?php if ($message): ?>
             <div class="alert error">
                 <i class="fas fa-exclamation-circle"></i> <?php echo htmlspecialchars($message); ?>
@@ -650,21 +654,21 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
             </div>
             
             <form method="POST" class="form-inline" id="addSlotForm">
-                <input type="date" name="slot_date" required 
+                <label class="slot-field" for="slot-date">Session date<input id="slot-date" type="date" name="slot_date" required 
                        value="<?php echo date('Y-m-d'); ?>" 
                        min="<?php echo date('Y-m-d'); ?>"
-                       onchange="validateSlotForm()">
-                <input type="time" name="start_time" required value="08:00" onchange="validateSlotForm()">
-                <input type="time" name="end_time" required value="09:30" onchange="validateSlotForm()">
-                <input type="number" name="max_capacity" placeholder="Capacity" 
+                       onchange="validateSlotForm()"></label>
+                <label class="slot-field" for="slot-start">Start time<input id="slot-start" type="time" name="start_time" required value="08:00" onchange="validateSlotForm()"></label>
+                <label class="slot-field" for="slot-end">End time<input id="slot-end" type="time" name="end_time" required value="09:30" onchange="validateSlotForm()"></label>
+                <label class="slot-field" for="slot-capacity">Capacity<input id="slot-capacity" type="number" name="max_capacity" placeholder="Capacity" 
                        required min="1" max="100" value="20"
-                       oninput="validateSlotForm()">
+                       oninput="validateSlotForm()"></label>
                 <button type="submit" name="add_slot" class="btn btn-primary" id="addSlotBtn">
                     <i class="fas fa-plus"></i> Add Slot
                 </button>
             </form>
             
-            <div id="clientValidation" style="display: none; margin: 10px 0; padding: 10px; background: #fee2e2; color: #dc2626; border-radius: 5px;"></div>
+            <div id="clientValidation" role="status" aria-live="polite" style="display: none; margin: 10px 0; padding: 10px; background: #fee2e2; color: #dc2626; border-radius: 5px;"></div>
             
             <h3>All Slots (<?php echo count($slots); ?>)</h3>
             <?php if (count($slots) > 0): ?>
@@ -760,7 +764,7 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
                             <td>
                                 <form method="POST" style="display: inline;">
                                     <input type="hidden" name="user_id" value="<?php echo $user['id']; ?>">
-                                    <select name="new_role" onchange="this.form.submit()" style="padding: 5px; border: 1px solid #ddd; border-radius: 3px;">
+                                    <select aria-label="Role for <?php echo htmlspecialchars($user['name'], ENT_QUOTES, 'UTF-8'); ?>" name="new_role" onchange="this.form.submit()" style="padding: 5px; border: 1px solid #ddd; border-radius: 3px;">
                                         <option value="student" <?php echo $user['role'] == 'student' ? 'selected' : ''; ?>>Student</option>
                                         <option value="staff" <?php echo $user['role'] == 'staff' ? 'selected' : ''; ?>>Staff</option>
                                         <option value="admin" <?php echo $user['role'] == 'admin' ? 'selected' : ''; ?>>Admin</option>
@@ -809,7 +813,7 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
                 <h4>Manual QR Input</h4>
                 <form method="POST">
                     <div class="qr-input-group">
-                        <input type="text" name="qr_data" placeholder="Enter QR code data (e.g., UUMGYM-3-1-1234567890)" required>
+                        <input aria-label="Booking QR code" type="text" name="qr_data" placeholder="Enter QR code data (e.g., UUMGYM-3-1-1234567890)" required>
                         <button type="submit" name="scan_qr_manual" class="btn btn-primary">
                             <i class="fas fa-check"></i> Check In
                         </button>
@@ -861,8 +865,7 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
                 </a>
             </div>
         </div>
-    </div>
-    
+    </main>
     <!-- Include QR scanner library -->
     <script src="https://unpkg.com/html5-qrcode"></script>
     
@@ -883,7 +886,11 @@ $slots = $conn->query("SELECT * FROM slots ORDER BY slot_date, start_time")->fet
             document.getElementById(tabName + '-tab').classList.add('active');
             
             // Activate clicked button
-            event.target.classList.add('active');
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const selected = btn.getAttribute('onclick').includes("'" + tabName + "'");
+                btn.classList.toggle('active', selected);
+                btn.setAttribute('aria-pressed', String(selected));
+            });
             
             // Initialize scanner if showing scanner tab
             if (tabName === 'scanner') {

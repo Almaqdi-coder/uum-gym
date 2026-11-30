@@ -3,7 +3,7 @@ require_once 'includes/auth.php';
 
 // Check if admin
 if (!Auth::isLoggedIn() || !Auth::isAdmin()) {
-    header('Location: index.php');
+    header('Location: login.php');
     exit;
 }
 

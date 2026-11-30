@@ -3,7 +3,7 @@ require_once 'includes/auth.php';
 
 // Check if user is logged in
 if (!Auth::isLoggedIn()) {
-    header('Location: index.php');
+    header('Location: login.php');
     exit;
 }
 
@@ -12,88 +12,38 @@ $user_id = $_SESSION['user_id'];
 $user_name = $_SESSION['name'];
 $user_role = $_SESSION['role'] ?? 'user'; // Get user role from session
 
-// Handle booking
-$message = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    require_once 'config/database.php';
-    $db = new Database();
-    $conn = $db->getConnection();
-    
-    // Handle booking slot
-    if (isset($_POST['book_slot'])) {
-        $slot_id = $_POST['slot_id'];
-        
-        // Check if slot exists and has capacity
-        $stmt = $conn->prepare("SELECT * FROM slots WHERE id = ? AND current_bookings < max_capacity");
-        $stmt->execute([$slot_id]);
-        
-        if ($stmt->rowCount() > 0) {
-            // Check if already booked
-            $check = $conn->prepare("SELECT id FROM bookings WHERE user_id = ? AND slot_id = ? AND status = 'confirmed'");
-            $check->execute([$user_id, $slot_id]);
-            
-            if ($check->rowCount() == 0) {
-                // Create booking
-                $qr_code = uniqid('QR_', true);
-                $stmt = $conn->prepare("INSERT INTO bookings (user_id, slot_id, qr_code) VALUES (?, ?, ?)");
-                
-                if ($stmt->execute([$user_id, $slot_id, $qr_code])) {
-                    // Update slot count
-                    $conn->exec("UPDATE slots SET current_bookings = current_bookings + 1 WHERE id = $slot_id");
-                    $message = "Booking successful! Your QR Code: $qr_code";
-                }
-            } else {
-                $message = "You have already booked this slot";
-            }
-        } else {
-            $message = "Slot is fully booked";
-        }
-    }
-    
-    // Handle cancel booking
-    if (isset($_POST['cancel_booking'])) {
-        $booking_id = $_POST['booking_id'];
-        
-        // Get booking details with slot time
-        $stmt = $conn->prepare("
-            SELECT b.*, s.slot_date, s.start_time 
-            FROM bookings b 
-            JOIN slots s ON b.slot_id = s.id 
-            WHERE b.id = ? AND b.user_id = ? AND b.status = 'confirmed'
-        ");
-        $stmt->execute([$booking_id, $user_id]);
-        $booking = $stmt->fetch();
-        
-        if ($booking) {
-            // Calculate time difference
-            $slot_datetime = $booking['slot_date'] . ' ' . $booking['start_time'];
-            $slot_timestamp = strtotime($slot_datetime);
-            $current_timestamp = time();
-            $time_diff_hours = ($slot_timestamp - $current_timestamp) / 3600;
-            
-            // Check if can cancel (more than 1 hour before)
-            if ($time_diff_hours >= 1) {  // Changed from > to >= to include exactly 1 hour
-                // Update booking status
-                $stmt = $conn->prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW() WHERE id = ?");
-                
-                if ($stmt->execute([$booking_id])) {
-                    // Update slot count
-                    $conn->exec("UPDATE slots SET current_bookings = current_bookings - 1 WHERE id = {$booking['slot_id']}");
-                    $message = "Booking cancelled successfully";
-                }
-            } else {
-                $message = "Cannot cancel booking. You can only cancel at least 1 hour before the slot time.";
-            }
-        } else {
-            $message = "Booking not found";
-        }
-    }
-}
-
-// Get available slots and check which ones user has already booked
-require_once 'config/database.php';
+require_once 'includes/bookings.php';
+require_once 'includes/csrf.php';
+date_default_timezone_set('Asia/Kuala_Lumpur');
 $db = new Database();
 $conn = $db->getConnection();
+$message = $_SESSION['booking_message'] ?? '';
+unset($_SESSION['booking_message']);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        if (!csrf_valid($_POST['csrf_token'] ?? null)) {
+            throw new DomainException('Your session has changed. Refresh the page and try again.');
+        }
+        $service = new BookingService($conn);
+        if (isset($_POST['book_slot'])) {
+            $id = filter_var($_POST['slot_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (!$id) { throw new DomainException('Choose a valid slot.'); }
+            $message = $service->book((int) $user_id, $id);
+        } elseif (isset($_POST['cancel_booking'])) {
+            $id = filter_var($_POST['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (!$id) { throw new DomainException('Choose a valid booking.'); }
+            $message = $service->cancel((int) $user_id, $id);
+        }
+    } catch (DomainException $error) {
+        $message = $error->getMessage();
+    } catch (Throwable $error) {
+        error_log('Booking operation failed: ' . $error->getMessage());
+        $message = 'Unable to update your booking. Please try again.';
+    }
+    $_SESSION['booking_message'] = $message;
+    header('Location: dashboard.php');
+    exit;
+}
 
 // Get all active future slots that haven't passed yet
 $current_datetime = date('Y-m-d H:i:s');
@@ -127,6 +77,12 @@ $bookings = $conn->prepare("
 ");
 $bookings->execute([$user_id]);
 $user_bookings = $bookings->fetchAll();
+$upcoming_bookings = array_values(array_filter($user_bookings, static function ($booking) {
+    return $booking['status'] === 'confirmed' && strtotime($booking['slot_date'] . ' ' . $booking['start_time']) > time();
+}));
+usort($upcoming_bookings, static fn($a, $b) => strcmp($a['slot_date'] . $a['start_time'], $b['slot_date'] . $b['start_time']));
+$next_booking = $upcoming_bookings[0] ?? null;
+$open_slots = count(array_filter($slots, static fn($slot) => $slot['current_bookings'] < $slot['max_capacity']));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -391,16 +347,19 @@ $user_bookings = $bookings->fetchAll();
             }
         }
     </style>
+<link rel="stylesheet" href="assets/workspace.css?v=20261104-2">
 </head>
-<body>
+<body class="workspace student-workspace">
+<a class="skip-link" href="#main-content">Skip to content</a>
     <nav class="navbar">
         <div class="container">
-            <h1>UUM Smart Gym</h1>
+            <a class="brand" href="dashboard.php"><span class="brand-mark">U</span><span>UUM <strong>Smart Gym</strong><small>CAMPUS FITNESS</small></span></a>
             <div class="nav-links">
+                <a href="index.php">Home</a>
                 <span>Welcome, <?php echo htmlspecialchars($user_name); ?></span>
                 <a href="dashboard.php">Dashboard</a>
                 <?php if ($user_role === 'admin'): ?>
-                    <a href="admin.php" style="background: #8b5cf6; padding: 5px 15px; border-radius: 4px; margin-left: 10px;">
+                    <a href="admin.php" class="admin-view-link">
                         <i class="fas fa-user-shield"></i> Admin Panel
                     </a>
                 <?php endif; ?>
@@ -411,19 +370,28 @@ $user_bookings = $bookings->fetchAll();
     
     
     
-    <div class="container">
+    <main class="container main-content" id="main-content">
         <?php if ($message): ?>
             <div class="alert info"><?php echo htmlspecialchars($message); ?></div>
         <?php endif; ?>
         
-        <h2>Available Gym Slots</h2>
+        <header class="page-heading"><div><p class="eyebrow">YOUR FITNESS, YOUR SCHEDULE</p><h1>Make time for yourself.</h1><p>Plan your next session and keep your campus routine moving.</p></div><span class="date-chip"><?php echo date('D, j M Y'); ?></span></header>
+        <section class="overview-grid" aria-label="Your gym overview">
+            <article class="next-session"><p class="eyebrow">NEXT SESSION</p>
+            <?php if ($next_booking): ?><h2><?php echo date('l, j M', strtotime($next_booking['slot_date'])); ?></h2><p><?php echo date('g:i A', strtotime($next_booking['start_time'])); ?> &ndash; <?php echo date('g:i A', strtotime($next_booking['end_time'])); ?></p><a href="#my-bookings" class="text-link">View your entry pass &rarr;</a>
+            <?php else: ?><h2>Your next chapter starts here.</h2><p>Reserve a session below to get started.</p><a href="#sessions" class="text-link">Explore sessions &rarr;</a><?php endif; ?></article>
+            <article class="metric"><span>Upcoming bookings</span><strong><?php echo count($upcoming_bookings); ?></strong><small>Sessions in your schedule</small></article>
+            <article class="metric"><span>Sessions with space</span><strong><?php echo $open_slots; ?></strong><small>Available to the campus community</small></article>
+        </section>
+        <section id="sessions" aria-labelledby="sessions-title"><div class="section-heading"><div><p class="eyebrow">FIND YOUR NEXT SESSION</p><h2 id="sessions-title">Gym schedule</h2></div><p>Cancel at least one hour before your session.</p></div>
+        <form class="schedule-filters" onsubmit="return false" aria-label="Filter sessions"><label for="session-date">Session date<input type="date" id="session-date"></label><label class="checkbox-filter"><input type="checkbox" id="available-only"> Available spaces only</label><button type="button" id="reset-filters" class="btn btn-secondary">Reset filters</button><span id="session-count" role="status" aria-live="polite"></span></form>
         <div class="slots-grid">
             <?php foreach ($slots as $slot): 
-                $available = $slot['max_capacity'] - $slot['current_bookings'];
-                $percentage = ($slot['current_bookings'] / $slot['max_capacity']) * 100;
+                $available = max(0, $slot['max_capacity'] - $slot['current_bookings']);
+                $percentage = min(100, ($slot['current_bookings'] / max(1, $slot['max_capacity'])) * 100);
                 $is_already_booked = in_array($slot['id'], $already_booked);
             ?>
-                <div class="slot-card">
+                <div class="slot-card" data-session-date="<?php echo htmlspecialchars($slot['slot_date'], ENT_QUOTES, 'UTF-8'); ?>" data-available="<?php echo $available; ?>">
                     <h3><?php echo date('D, M j', strtotime($slot['slot_date'])); ?></h3>
                     <p>⏰ <?php echo date('g:i A', strtotime($slot['start_time'])); ?> - <?php echo date('g:i A', strtotime($slot['end_time'])); ?></p>
                     <p>🎫 Available: <?php echo $available; ?>/<?php echo $slot['max_capacity']; ?></p>
@@ -440,6 +408,7 @@ $user_bookings = $bookings->fetchAll();
                     
                     <?php if ($available > 0 && !$is_already_booked): ?>
                         <form method="POST" style="margin-top: 10px;">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="slot_id" value="<?php echo $slot['id']; ?>">
                             <button type="submit" name="book_slot" class="btn btn-primary">Book Slot</button>
                         </form>
@@ -452,9 +421,10 @@ $user_bookings = $bookings->fetchAll();
             <?php endforeach; ?>
         </div>
         
-        <h2>My Bookings</h2>
+        <div id="session-empty" class="empty-state" hidden><h3>No sessions match your filters.</h3><p>Try another date or reset your filters.</p></div></section>
+        <section id="my-bookings" aria-labelledby="bookings-title"><div class="section-heading"><div><p class="eyebrow">YOUR ACTIVITY</p><h2 id="bookings-title">My bookings</h2></div><span>All your reservations in one place</span></div>
         <?php if (count($user_bookings) > 0): ?>
-            <table class="table">
+            <div class="table-scroll" role="region" aria-label="Your booking history" tabindex="0"><table class="table">
                 <tr>
                     <th>Date</th>
                     <th>Time</th>
@@ -465,7 +435,7 @@ $user_bookings = $bookings->fetchAll();
                 </tr>
                 <?php foreach ($user_bookings as $booking): 
                     $is_upcoming = $booking['status'] == 'confirmed' && strtotime($booking['slot_date'] . ' ' . $booking['start_time']) > time();
-                    $can_cancel = $is_upcoming && $booking['minutes_until_start'] > 60;
+                    $can_cancel = $is_upcoming && strtotime($booking['slot_date'] . ' ' . $booking['start_time']) - time() >= 3600;
                     $status_class = '';
                     
                     switch($booking['status']) {
@@ -545,12 +515,13 @@ $user_bookings = $bookings->fetchAll();
                         </td>
                     </tr>
                 <?php endforeach; ?>
-            </table>
+            </table></div>
         <?php else: ?>
-            <p>No bookings yet.</p>
+            <div class="empty-state"><h3>A fresh start.</h3><p>Your reservations will appear here after you book a session.</p><a href="#sessions" class="text-link">Find a session &rarr;</a></div>
         <?php endif; ?>
-    </div>
+    </section></main>
     
+    <script src="assets/workspace.js" defer></script>
     <!-- QR Code Modal -->
     <div id="qrModal" class="modal">
         <div class="modal-content">
@@ -588,6 +559,7 @@ $user_bookings = $bookings->fetchAll();
             </div>
             
             <form id="cancelForm" method="POST" style="display: none;">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="booking_id" id="cancelBookingId">
                 <input type="hidden" name="cancel_booking" value="1">
             </form>
