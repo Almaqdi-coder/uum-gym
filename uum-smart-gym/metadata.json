@@ -1,0 +1,6 @@
+{
+  "name": "UUM Smart Gym",
+  "description": "Universiti Utara Malaysia campus fitness center platform with session slot booking, digital QR entry passes, live capacity tracking, and admin check-in management.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
